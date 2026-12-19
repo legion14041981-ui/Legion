@@ -10,6 +10,8 @@ import logging
 from typing import Any, Dict, List, Optional
 from datetime import datetime
 
+from legion.fast_json import dumps as fast_dumps
+
 logger = logging.getLogger(__name__)
 
 
@@ -121,7 +123,7 @@ class LegionMCPServer:
                 'content': [
                     {
                         'type': 'text',
-                        'text': json.dumps(result, indent=2)
+                        'text': fast_dumps(result, indent=2)
                     }
                 ],
                 'isError': False

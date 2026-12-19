@@ -10,6 +10,8 @@ import json
 import logging
 from datetime import datetime
 
+from legion.fast_json import dumps as fast_dumps, loads as fast_loads
+
 logger = logging.getLogger(__name__)
 
 
@@ -109,7 +111,7 @@ class RedisMessageBroker(MessageBroker):
             if 'timestamp' not in event_data:
                 event_data['timestamp'] = datetime.utcnow().isoformat()
             
-            message = json.dumps(event_data)
+            message = fast_dumps(event_data)
             await self.redis.publish(channel, message)
             logger.debug(f"Published to {channel}: {message[:100]}...")
         except Exception as e:
@@ -133,9 +135,9 @@ class RedisMessageBroker(MessageBroker):
             async for message in pubsub.listen():
                 if message['type'] == 'message':
                     try:
-                        event_data = json.loads(message['data'])
+                        event_data = fast_loads(message['data'])
                         await handler(event_data)
-                    except json.JSONDecodeError as e:
+                    except (json.JSONDecodeError, ValueError) as e:
                         logger.error(f"❌ JSON decode error in {channel}: {e}")
                     except Exception as e:
                         logger.error(f"❌ Handler error in {channel}: {e}")

@@ -13,6 +13,8 @@ from typing import List, Dict, Any, Optional
 from datetime import datetime
 import random
 
+from legion.fast_json import dumps as fast_dumps
+
 logger = logging.getLogger(__name__)
 
 
@@ -140,7 +142,7 @@ class ArchitectureGenerator:
             risk = self._estimate_risk(strategy, config)
             
             proposal = ArchitectureProposal(
-                id=f"{strategy.lower()}_v{i+1}_{hashlib.md5(json.dumps(config).encode()).hexdigest()[:8]}",
+                id=f"{strategy.lower()}_v{i+1}_{hashlib.sha256(fast_dumps(config).encode()).hexdigest()[:8]}",
                 strategy=strategy,
                 changes=config,
                 expected_flops=flops,

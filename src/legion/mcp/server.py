@@ -10,6 +10,7 @@ import logging
 from typing import Any, Dict, List, Optional
 from datetime import datetime
 
+from legion.auth import AuthManager, Role, require_auth, TOOL_PERMISSIONS
 from legion.fast_json import dumps as fast_dumps
 
 logger = logging.getLogger(__name__)
@@ -46,6 +47,17 @@ class LegionMCPServer:
         self.resources = {}
         self.prompts = {}
         self._running = False
+        self.auth_manager: Optional[AuthManager] = None
+        
+        # Initialize auth if security config provided
+        security = config.get('security', {})
+        if security.get('enabled', False):
+            self.auth_manager = AuthManager(
+                secret_key=security.get('secret_key', 'default-secret-change-me'),
+                algorithm=security.get('algorithm', 'HS256'),
+                token_ttl=security.get('token_ttl', 3600),
+            )
+            logger.info("JWT authentication enabled")
         
         logger.info(f"Initializing Legion MCP Server v{self.version}")
     
@@ -114,6 +126,24 @@ class LegionMCPServer:
         if name not in self.tools:
             raise ValueError(f"Tool not found: {name}")
         
+        # Authentication check
+        if self.auth_manager:
+            token = arguments.pop("token", None)
+            if not token:
+                raise PermissionError("Authentication required: missing token")
+            token_data = self.auth_manager.verify_token(token)
+            if not token_data:
+                raise PermissionError("Authentication required: invalid or expired token")
+            
+            # Authorization check
+            required_roles = TOOL_PERMISSIONS.get(name, [Role.ADMIN])
+            user = self.auth_manager.get_user(token_data)
+            if not user.has_permission(required_roles):
+                raise PermissionError(
+                    f"Authorization required: role '{user.role.value}' "
+                    f"insufficient for tool '{name}'"
+                )
+        
         tool = self.tools[name]
         logger.info(f"Executing MCP tool: {name}")
         
@@ -167,6 +197,15 @@ class LegionMCPServer:
         if uri not in self.resources:
             raise ValueError(f"Resource not found: {uri}")
         
+        # Authentication check
+        if self.auth_manager:
+            token = self._current_token
+            if not token:
+                raise PermissionError("Authentication required: missing token")
+            token_data = self.auth_manager.verify_token(token)
+            if not token_data:
+                raise PermissionError("Authentication required: invalid or expired token")
+        
         resource = self.resources[uri]
         content = await resource['handler']()
         
@@ -179,6 +218,30 @@ class LegionMCPServer:
                 }
             ]
         }
+    
+    def generate_token(self, user_id: str, role: Role = Role.VIEWER, 
+                       scopes: Optional[List[str]] = None) -> Optional[str]:
+        """Generate a JWT token for a user (if auth is enabled).
+        
+        Args:
+            user_id: Unique user identifier
+            role: User role
+            scopes: Additional permission scopes
+            
+        Returns:
+            JWT token string, or None if auth not configured
+        """
+        if not self.auth_manager:
+            return None
+        return self.auth_manager.generate_token(user_id, role, scopes)
+    
+    def set_current_token(self, token: str) -> None:
+        """Set the current authentication token for subsequent calls."""
+        self._current_token = token
+    
+    @property
+    def _current_token(self) -> str:
+        return getattr(self, '_token', '')
     
     async def start(self, host: str = '0.0.0.0', port: int = 8001):
         """Start the MCP server.

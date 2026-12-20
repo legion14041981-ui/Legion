@@ -12,6 +12,7 @@ from datetime import datetime
 
 from legion.auth import AuthManager, Role, require_auth, TOOL_PERMISSIONS
 from legion.fast_json import dumps as fast_dumps
+from legion.rate_limiter import RateLimiter, rate_limit_middleware
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +49,7 @@ class LegionMCPServer:
         self.prompts = {}
         self._running = False
         self.auth_manager: Optional[AuthManager] = None
+        self.rate_limiter: Optional[RateLimiter] = None
         
         # Initialize auth if security config provided
         security = config.get('security', {})
@@ -58,6 +60,15 @@ class LegionMCPServer:
                 token_ttl=security.get('token_ttl', 3600),
             )
             logger.info("JWT authentication enabled")
+        
+        # Initialize rate limiter
+        rate_limit_config = config.get('rate_limit', {})
+        if rate_limit_config.get('enabled', True):
+            self.rate_limiter = RateLimiter(
+                default_capacity=rate_limit_config.get('capacity', 100),
+                default_refill_rate=rate_limit_config.get('refill_rate', 10.0),
+            )
+            logger.info("Rate limiting enabled")
         
         logger.info(f"Initializing Legion MCP Server v{self.version}")
     
@@ -142,6 +153,17 @@ class LegionMCPServer:
                 raise PermissionError(
                     f"Authorization required: role '{user.role.value}' "
                     f"insufficient for tool '{name}'"
+                )
+        
+        # Rate limiting check
+        if self.rate_limiter:
+            client_id = arguments.pop("client_id", "default")
+            allowed = await self.rate_limiter.is_allowed(client_id)
+            if not allowed:
+                remaining = self.rate_limiter.get_remaining(client_id)
+                raise PermissionError(
+                    f"Rate limit exceeded for client {client_id}. "
+                    f"Try again in {remaining:.1f} seconds."
                 )
         
         tool = self.tools[name]

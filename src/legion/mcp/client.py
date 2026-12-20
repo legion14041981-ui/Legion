@@ -29,7 +29,13 @@ class LegionMCPClient:
         """
         self.server_url = server_url.rstrip('/')
         self.timeout = timeout
-        self.client = httpx.AsyncClient(timeout=timeout)
+        self.client = httpx.AsyncClient(
+            timeout=timeout,
+            limits=httpx.Limits(
+                max_connections=100,
+                max_keepalive_connections=20,
+            ),
+        )
         self._available_tools = []
         self._available_resources = []
         
